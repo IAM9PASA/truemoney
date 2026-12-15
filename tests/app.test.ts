@@ -112,3 +112,12 @@ test("no CORS headers are sent", async () => {
     const res = await app.handle(new Request("http://localhost/", { headers: { origin: "https://evil.example" } }));
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
 });
+
+test("GET /health is open and cheap", async () => {
+    let calls = 0;
+    const app = createApp({ apiKey: KEY, redeem: async () => (calls++, ticket("1.00")) });
+    const res = await app.handle(new Request("http://localhost/health"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "ok" });
+    expect(calls).toBe(0);
+});
