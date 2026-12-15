@@ -65,9 +65,9 @@ Server-to-server only: there is no CORS. Do not expose the port to the internet;
 
 ## Endpoints
 
-### `GET /`
+### `GET /` and `GET /health`
 
-Health check. Returns `voucher api working`.
+Health checks, no auth. `/` returns `voucher api working`, `/health` returns `{"status":"ok"}` (HTTP 200). Neither calls TrueMoney.
 
 ### `POST /redeem`
 

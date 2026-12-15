@@ -34,6 +34,8 @@ export function createApp({ redeem, apiKey, budgetMs = 30_000 }: AppOptions) {
         })
 
         .get("/", () => "voucher api working")
+        // for uptime monitors (Uptime Kuma). No auth and no TrueMoney call: it only says the process is up.
+        .get("/health", () => ({ status: "ok" }))
 
         .post("/redeem", async ({ request, body, set }) => {
             const auth = request.headers.get("x-api-key") ?? request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null;
