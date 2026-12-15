@@ -17,6 +17,8 @@ local webhook = require(ServerScriptService.modules.webhook)
 
 -- D:\_coding\Language\Typescript\__PRODUCTION\truemoney  POST /redeem
 local API_URL = "http://185.84.160.127:3000/redeem"
+-- must equal API_KEY on the voucher service (server-only script: never put this in a client-visible module)
+local API_KEY = ""
 
 -- FUNCTIONS -------------------------
 
@@ -55,6 +57,7 @@ local function redeem_voucher(phone: string, gift_link: string): (boolean?, rede
 			Method = "POST",
 			Headers = {
 				["Content-Type"] = "application/json",
+				["x-api-key"] = API_KEY,
 			},
 			Body = body,
 		})

@@ -5,7 +5,6 @@
     "": {
       "name": "app",
       "dependencies": {
-        "@elysiajs/cors": "^1.4.2",
         "@prakrit_m/tmn-voucher": "^2.0.0",
         "elysia": "^1.4.29",
         "impit": "^0.14.3",
@@ -17,8 +16,6 @@
   },
   "packages": {
     "@borewit/text-codec": ["@borewit/text-codec@0.1.1", "", {}, "sha512-5L/uBxmjaCIX5h8Z+uu+kA9BQLkc/Wl06UGR5ajNRxu+/XjonB5i8JpgFMrPj3LXTCPA0pv8yxUvbUi+QthGGA=="],
-
-    "@elysiajs/cors": ["@elysiajs/cors@1.4.2", "", { "peerDependencies": { "elysia": ">= 1.4.0" } }, "sha512-FTCcbH35brTLigF1W7BYySRZomgI/dBEMK9BgK9RP9Nez7zmpGh4koL/Yr1BFv8nYz7CfhRvcM8d/c+XnwMaVQ=="],
 
     "@prakrit_m/tmn-voucher": ["@prakrit_m/tmn-voucher@2.0.0", "", { "dependencies": { "zod": "^3.24.1" } }, "sha512-kPuJ7hA+J4b3wUSt1GCWtJskv1t2UnGE/7Jv0CmG3Af0aDWnNpsGo88BznAoT5cBh4HVV7jKomPTaVNM2P/9oA=="],
 

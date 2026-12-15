@@ -2,7 +2,10 @@ services:
   api:
     build: .
     ports:
-      - "3000:3000"
+      # loopback only by default. Street Town reaches it over a Docker network, not the internet.
+      - "${BIND:-127.0.0.1}:3000:3000"
     environment:
       PORT: 3000
+      # required: callers must send it as x-api-key (= VOUCHER_API_KEY in Street Town). openssl rand -hex 24
+      API_KEY: ${API_KEY:?set API_KEY in .env}
     restart: unless-stopped

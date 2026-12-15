@@ -2,13 +2,12 @@
   "name": "truemoney",
   "version": "1.0.50",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "bun test tests",
     "dev": "bun run --watch src/index.ts",
     "build": "bun build src/index.ts --outdir dist --target bun",
     "start": "bun dist/index.js"
   },
   "dependencies": {
-    "@elysiajs/cors": "^1.4.2",
     "@prakrit_m/tmn-voucher": "^2.0.0",
     "elysia": "^1.4.29",
     "impit": "^0.14.3"
