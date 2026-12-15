@@ -15,18 +15,16 @@ export interface RedeemReply {
     data?: { name?: string; amount: string; ticket_id?: string };
 }
 
+// Only answers about the VOUCHER itself are definitive refusals. Anything that depends on our own wallet/config
+// (target user, maintenance, bad destination) or on a possibly-completed redeem (TARGET_USER_REDEEMED means our wallet
+// already got money from this voucher) is "unknown": Street Town then holds the order for a human instead of burning
+// the buyer's voucher.
 const REJECTED: Record<string, string> = {
     VOUCHER_NOT_FOUND: "ไม่พบซอง",
     VOUCHER_EXPIRED: "ซองหมดอายุ",
     VOUCHER_OUT_OF_STOCK: "ซองถูกใช้ไปแล้ว",
     CANNOT_GET_OWN_VOUCHER: "ไม่สามารถใช้ซองตัวเองได้",
     CONDITION_NOT_MET: "ไม่ตรงเงื่อนไข",
-    TARGET_USER_NOT_FOUND: "ไม่พบบัญชีผู้รับ",
-    TARGET_USER_REDEEMED: "บัญชีนี้เคยรับซองนี้แล้ว",
-    TARGET_USER_STATUS_INACTIVE: "บัญชีผู้รับไม่พร้อมใช้งาน",
-    INVALID_INPUT: "ข้อมูลไม่ถูกต้อง",
-    BAD_PARAM: "ข้อมูลไม่ถูกต้อง",
-    MAINTENANCE: "ระบบซองกำลังปิดปรับปรุง",
 };
 
 const UNKNOWN: Record<string, string> = {
@@ -34,6 +32,12 @@ const UNKNOWN: Record<string, string> = {
     NETWORK_ERROR: "เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ",
     INVALID_RESPONSE: "ตอบกลับจาก TrueMoney ไม่ถูกต้อง",
     INTERNAL_ERROR: "ระบบ TrueMoney ขัดข้อง",
+    MAINTENANCE: "ระบบซองกำลังปิดปรับปรุง",
+    TARGET_USER_REDEEMED: "บัญชีปลายทางเคยรับซองนี้แล้ว (ตรวจกระเป๋า TrueMoney)",
+    TARGET_USER_NOT_FOUND: "ไม่พบบัญชีปลายทางของร้าน",
+    TARGET_USER_STATUS_INACTIVE: "บัญชีปลายทางของร้านไม่พร้อมใช้งาน",
+    INVALID_INPUT: "ข้อมูลที่ส่งไป TrueMoney ไม่ถูกต้อง",
+    BAD_PARAM: "ข้อมูลที่ส่งไป TrueMoney ไม่ถูกต้อง",
 };
 
 export function unknownReply(code: string, message?: string): RedeemReply {
@@ -64,7 +68,7 @@ interface Ticket {
 export function classify(result: SdkResultLike): RedeemReply {
     if (result.success) {
         const raw = result.data?.raw;
-        const ticket = raw?.my_ticket ?? raw?.tickets?.[0];
+        const ticket = raw?.my_ticket; // never tickets[0]: that can be another person's ticket
         const amount = ticket?.amount_baht;
         // success without a ticket/amount: the redeem may have happened but we cannot prove how much
         if (!ticket || typeof amount !== "string" || !/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
@@ -95,5 +99,5 @@ export function extractCode(input: string): string | null {
 
 /** Strip voucher codes and phone numbers before anything is logged. */
 export function redact(text: string): string {
-    return text.replace(/[A-Za-z0-9]{16,}/g, "[code]").replace(/0\d{9}/g, "[phone]");
+    return text.replace(/[A-Za-z0-9]{10,}/g, "[code]").replace(/0\d{9}/g, "[phone]");
 }

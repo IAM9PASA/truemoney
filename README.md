@@ -107,7 +107,11 @@ Redeems a voucher into the given TrueMoney Wallet phone number.
 
 HTTP status: `401` bad key, `400` bad input, otherwise `200`. Voucher codes and phone numbers are redacted from logs, and raw error text is never returned.
 
-The service also keeps one in-flight call per voucher and remembers success/rejected answers for 1 hour (in memory), so a retry after a lost response gets the same answer instead of "already used". `unknown` is never remembered.
+Only answers about the voucher itself are `rejected` (not found, expired, used, own voucher, condition not met). Maintenance, destination-wallet problems, `TARGET_USER_REDEEMED` (our wallet already got money from it), a bad API key and every timeout/network/odd reply are `unknown`, so the caller holds the order instead of burning the buyer's voucher.
+
+A second request for a voucher that is still being redeemed gets `unknown` / `DUPLICATE_IN_FLIGHT` (it must never be credited). Successes are never cached or replayed. One redeem is capped at 30 s, keep your caller's timeout above that.
+
+The Roblox script reaches this service over the public internet only if you publish the port yourself: the API key would then travel in clear text over HTTP, so put TLS in front or keep the caller on the same private network.
 
 Common failure messages:
 

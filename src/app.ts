@@ -1,6 +1,6 @@
 import { Elysia } from "elysia";
 import { timingSafeEqual } from "node:crypto";
-import { classify, extractCode, redact, unknownReply, rejectedReply, type RedeemReply, type SdkResultLike } from "./outcome";
+import { classify, extractCode, redact, unknownReply, rejectedReply, type SdkResultLike } from "./outcome";
 
 export type Redeemer = (phone: string, voucherUrl: string) => Promise<SdkResultLike>;
 
@@ -8,12 +8,11 @@ export interface AppOptions {
     redeem: Redeemer;
     /** shared secret callers send in x-api-key (or Authorization: Bearer) */
     apiKey: string;
-    /** how long a definitive answer is remembered so a retry gets the same answer (ms) */
-    cacheMs?: number;
+    /** hard cap for one redeem (the SDK can make two TrueMoney calls). Keep it below the caller's own timeout. */
+    budgetMs?: number;
 }
 
 const PHONE_RE = /^0\d{9}$/;
-const MAX_CACHE = 2000;
 
 function keyMatches(given: string | null, expected: string): boolean {
     if (!given) return false;
@@ -22,18 +21,11 @@ function keyMatches(given: string | null, expected: string): boolean {
     return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function createApp({ redeem, apiKey, cacheMs = 60 * 60 * 1000 }: AppOptions) {
-    // one TrueMoney call per voucher at a time: concurrent identical requests share the same promise
-    const inflight = new Map<string, Promise<RedeemReply>>();
-    // Remember definitive answers. If TrueMoney paid out but our reply was lost, the caller's retry
-    // would otherwise see "voucher already used" and wrongly fail an order whose money arrived.
-    const done = new Map<string, { at: number; reply: RedeemReply }>();
-
-    function remember(key: string, reply: RedeemReply) {
-        if (reply.outcome === "unknown") return; // never pin an uncertain answer
-        if (done.size >= MAX_CACHE) done.delete(done.keys().next().value as string);
-        done.set(key, { at: Date.now(), reply });
-    }
+export function createApp({ redeem, apiKey, budgetMs = 30_000 }: AppOptions) {
+    // One TrueMoney call per voucher at a time. A concurrent duplicate gets "unknown" and is never credited:
+    // handing it the first caller's success would credit the same money twice. There is deliberately no answer
+    // cache either, for the same reason (a replayed success is free points for the next caller).
+    const inflight = new Set<string>();
 
     return new Elysia()
         // no CORS on purpose: this is a server-to-server API, a browser must never call it
@@ -47,7 +39,8 @@ export function createApp({ redeem, apiKey, cacheMs = 60 * 60 * 1000 }: AppOptio
             const auth = request.headers.get("x-api-key") ?? request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? null;
             if (!keyMatches(auth, apiKey)) {
                 set.status = 401;
-                return rejectedReply("UNAUTHORIZED", "Invalid API Key");
+                // not "rejected": a key mismatch is OUR configuration problem, it must not burn the buyer's voucher
+                return unknownReply("UNAUTHORIZED", "Invalid API Key");
             }
 
             const { phone_number, voucher_url } = (body ?? {}) as { phone_number?: unknown; voucher_url?: unknown };
@@ -55,35 +48,32 @@ export function createApp({ redeem, apiKey, cacheMs = 60 * 60 * 1000 }: AppOptio
                 set.status = 400;
                 return rejectedReply("INVALID_INPUT", "กรุณาระบุเบอร์โทรศัพท์และลิงก์คูปอง");
             }
-            const code = extractCode(voucher_url);
-            if (!PHONE_RE.test(phone_number) || !code) {
+            if (!PHONE_RE.test(phone_number)) {
                 set.status = 400;
-                return rejectedReply("INVALID_INPUT");
+                return unknownReply("INVALID_PHONE", "เบอร์ปลายทางของร้านไม่ถูกต้อง");
+            }
+            const code = extractCode(voucher_url);
+            if (!code) {
+                set.status = 400;
+                return rejectedReply("INVALID_INPUT", "ลิงก์ซองไม่ถูกต้อง");
             }
 
-            const key = `${code}:${phone_number}`;
-            const hit = done.get(key);
-            if (hit && Date.now() - hit.at < cacheMs) return hit.reply;
-            if (hit) done.delete(key);
-
-            let pending = inflight.get(key);
-            if (!pending) {
-                pending = (async (): Promise<RedeemReply> => {
-                    try {
-                        const reply = classify(await redeem(phone_number, `https://gift.truemoney.com/campaign/?v=${code}`));
-                        if (reply.outcome !== "success") console.warn(`[redeem] ${reply.outcome} ${reply.code}`);
-                        remember(key, reply);
-                        return reply;
-                    } catch (error) {
-                        // never echo raw error text: it can carry voucher codes or internals
-                        console.error("[redeem] error", redact(error instanceof Error ? error.message : String(error)));
-                        return unknownReply("INTERNAL_ERROR", "ระบบขัดข้อง ไม่สามารถยืนยันสถานะซองได้");
-                    } finally {
-                        inflight.delete(key);
-                    }
-                })();
-                inflight.set(key, pending);
+            if (inflight.has(code)) return unknownReply("DUPLICATE_IN_FLIGHT", "ซองนี้กำลังถูกดำเนินการอยู่");
+            inflight.add(code);
+            try {
+                const result = await Promise.race([
+                    redeem(phone_number, `https://gift.truemoney.com/campaign/?v=${code}`),
+                    new Promise<never>((_, rej) => setTimeout(() => rej(new Error("budget exceeded")), budgetMs)),
+                ]);
+                const reply = classify(result);
+                if (reply.outcome !== "success") console.warn(`[redeem] ${reply.outcome} ${reply.code}`);
+                return reply;
+            } catch (error) {
+                // never echo raw error text: it can carry voucher codes or internals
+                console.error("[redeem] error", redact(error instanceof Error ? error.message : String(error)));
+                return unknownReply("INTERNAL_ERROR", "ระบบขัดข้อง ไม่สามารถยืนยันสถานะซองได้");
+            } finally {
+                inflight.delete(code);
             }
-            return pending;
         });
 }

@@ -140,7 +140,8 @@ async function tmn_fetch(
         });
     }
 
-    console.warn(`[tmn] HTTP ${res.status} ${redact(url)} ${redact(text.slice(0, 400))}`);
+    // status only: bodies can hold voucher codes and real names
+    console.warn(`[tmn] HTTP ${res.status} ${redact(new URL(url).pathname)}`);
 
     if (is_cloudflare_block(res.status, text)) {
         return new Response(text, {
