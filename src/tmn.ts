@@ -1,0 +1,178 @@
+import { Impit, type HttpMethod, type RequestInit as ImpitRequestInit } from "impit";
+import { TmnVoucherClient } from "@prakrit_m/tmn-voucher";
+import { redact } from "./outcome";
+
+const impit = new Impit({
+    browser: "firefox",
+    timeout: 15_000,
+});
+
+const CODE_TH: Record<string, string> = {
+    VOUCHER_NOT_FOUND: "ไม่พบซอง",
+    VOUCHER_EXPIRED: "ซองหมดอายุ",
+    VOUCHER_OUT_OF_STOCK: "ซองถูกใช้ไปแล้ว",
+    CANNOT_GET_OWN_VOUCHER: "ไม่สามารถใช้ซองตัวเองได้",
+    CONDITION_NOT_MET: "ไม่ตรงเงื่อนไข",
+    TARGET_USER_NOT_FOUND: "ไม่พบบัญชีผู้รับ",
+    TARGET_USER_REDEEMED: "บัญชีนี้เคยรับซองนี้แล้ว",
+    TARGET_USER_STATUS_INACTIVE: "บัญชีผู้รับไม่พร้อมใช้งาน",
+    INVALID_INPUT: "ข้อมูลไม่ถูกต้อง",
+    BAD_PARAM: "ข้อมูลไม่ถูกต้อง",
+    MAINTENANCE: "ระบบซองกำลังปิดปรับปรุง",
+    TIMEOUT: "การเชื่อมต่อหมดเวลา",
+    NETWORK_ERROR: "เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ",
+};
+
+function request_url(input: string | URL | Request): string {
+    if (typeof input === "string") {
+        return input;
+    }
+    if (input instanceof URL) {
+        return input.href;
+    }
+    return input.url;
+}
+
+function to_http_method(method: string | undefined): HttpMethod | undefined {
+    if (!method) {
+        return undefined;
+    }
+    const upper = method.toUpperCase();
+    const allowed: HttpMethod[] = [
+        "GET",
+        "POST",
+        "PUT",
+        "DELETE",
+        "PATCH",
+        "HEAD",
+        "OPTIONS",
+        "TRACE",
+    ];
+    return allowed.find((m) => m === upper);
+}
+
+function to_impit_init(init?: RequestInit): ImpitRequestInit | undefined {
+    if (!init) {
+        return undefined;
+    }
+    const headers: Record<string, string> = {};
+    if (init.headers) {
+        new Headers(init.headers).forEach((value, key) => {
+            headers[key] = value;
+        });
+    }
+    const body = init.body;
+    return {
+        method: to_http_method(init.method),
+        headers,
+        body: typeof body === "string" ? body : undefined,
+    };
+}
+
+function tmn_status_code(value: unknown): string | null {
+    if (!value || typeof value !== "object") {
+        return null;
+    }
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.code === "string" && obj.code in CODE_TH) {
+        return obj.code;
+    }
+    const status = obj.status;
+    if (status && typeof status === "object") {
+        const code = (status as Record<string, unknown>).code;
+        if (typeof code === "string" && code in CODE_TH) {
+            return code;
+        }
+    }
+    if ("data" in obj) {
+        return tmn_status_code(obj.data);
+    }
+    return null;
+}
+
+function wrap_tmn_error_body(json: Record<string, unknown>): string | null {
+    const nested = json.status;
+    if (nested && typeof nested === "object") {
+        const status = nested as Record<string, unknown>;
+        if (typeof status.code === "string" && typeof status.message === "string") {
+            return JSON.stringify(json);
+        }
+    }
+
+    const code = typeof json.code === "string" ? json.code : tmn_status_code(json);
+    if (!code) {
+        return null;
+    }
+
+    return JSON.stringify({
+        status: {
+            code,
+            message: typeof json.message === "string" ? json.message : code,
+        },
+        data: json.data ?? null,
+    });
+}
+
+function is_cloudflare_block(status: number, body: string): boolean {
+    if (status !== 403 && status !== 503) {
+        return false;
+    }
+    return (
+        body.includes("Attention Required") ||
+        body.includes("Cloudflare") ||
+        body.includes("cf-browser-verification")
+    );
+}
+
+async function tmn_fetch(
+    input: string | URL | Request,
+    init?: RequestInit,
+): Promise<Response> {
+    const url = request_url(input);
+    const res = await impit.fetch(url, to_impit_init(init));
+    const text = await res.text();
+
+    if (res.ok) {
+        return new Response(text, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: { "Content-Type": "application/json" },
+        });
+    }
+
+    console.warn(`[tmn] HTTP ${res.status} ${redact(url)} ${redact(text.slice(0, 400))}`);
+
+    if (is_cloudflare_block(res.status, text)) {
+        return new Response(text, {
+            status: res.status,
+            statusText: res.statusText,
+        });
+    }
+
+    try {
+        const json = JSON.parse(text);
+        if (json && typeof json === "object") {
+            const wrapped = wrap_tmn_error_body(json as Record<string, unknown>);
+            if (wrapped) {
+                return new Response(wrapped, {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
+        }
+    } catch {
+        // keep original status
+    }
+
+    return new Response(text, {
+        status: res.status,
+        statusText: res.statusText,
+    });
+}
+
+const voucherClient = new TmnVoucherClient({
+    timeoutMs: 15_000,
+    fetch: tmn_fetch,
+});
+
+export { voucherClient };
